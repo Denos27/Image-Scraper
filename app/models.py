@@ -50,4 +50,5 @@ class BestRequest(BaseModel):
     source: SourceName = "auto"
     safe: SafeLevel = "moderate"
     model: str | None = None
+    provider: str | None = None
     download: bool = False

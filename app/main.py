@@ -1,7 +1,8 @@
 """Image Scraper API — image search by description + proxy/download + LLM selection.
 
 Keyless sources: DuckDuckGo, Bing, Wikimedia Commons, Google (best-effort).
-Smart selection (/best) via FreeLLMAPI, an OpenAI-compatible endpoint.
+Smart selection (/best) via configurable vision providers (OpenAI, Claude,
+Gemini, Ollama, OpenCode Zen/Go, FreeLLMAPI or any OpenAI-compatible endpoint).
 
 Run:  pip install -r requirements.txt ; uvicorn app.main:app --port 8000
 Docs: http://localhost:8000/docs
@@ -24,7 +25,7 @@ from app.models import (
     ImageResult,
     SearchResponse,
 )
-from app.rerank import pick_best_with_llm
+from app.providers import PROVIDER_NAMES, choose, list_providers, resolve
 from app.scrapers.service import AUTO_ORDER, search_images
 
 app = FastAPI(
@@ -32,7 +33,8 @@ app = FastAPI(
     version="1.0.0",
     description=(
         "Image search by description (e.g. 'logo google'), download, "
-        "and best-image selection via a vision LLM (FreeLLMAPI). "
+        "and best-image selection via a vision LLM "
+        "(OpenAI, Claude, Gemini, Ollama, OpenCode Zen/Go, FreeLLMAPI or a custom endpoint). "
         "Keyless sources: Bing, DuckDuckGo, Wikimedia Commons, Openverse, Google (best-effort)."
     ),
 )
@@ -40,7 +42,18 @@ app = FastAPI(
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "version": "1.0.0", "sources": ["auto", *AUTO_ORDER]}
+    return {
+        "status": "ok",
+        "version": "1.0.0",
+        "sources": ["auto", *AUTO_ORDER],
+        "vision_providers": ["auto", *PROVIDER_NAMES],
+    }
+
+
+@app.get("/providers")
+def providers():
+    """List vision providers and whether they are configured (never exposes keys)."""
+    return {"default": config.VISION_PROVIDER, "providers": list_providers()}
 
 
 @app.get("/search", response_model=SearchResponse)
@@ -132,12 +145,25 @@ class BestResponse(BaseModel):
     candidates: list[ImageResult]
 
 
-async def _best(query: str, limit: int, source: str, safe: str, model: str | None, download: bool):
+async def _best(
+    query: str,
+    limit: int,
+    source: str,
+    safe: str,
+    model: str | None,
+    download: bool,
+    provider: str | None = None,
+):
+    try:
+        resolved = resolve(provider) if provider else None
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     candidates = await search_images(query, limit, source, safe)
     if not candidates:
         raise HTTPException(404, "no image found for this query")
-    idx, reason, method = await pick_best_with_llm(query, candidates, model=model)
-    best = candidates[idx]
+    choice = await choose(query, candidates, provider=resolved, model=model)
+    best = candidates[choice.index]
+    reason, method = choice.reason, choice.method
     local_path = ""
     if download:
         try:
@@ -158,16 +184,25 @@ async def best_get(
     limit: int = Query(default=8, ge=2, le=10),
     source: str = Query(default="auto"),
     safe: str = Query(default="moderate"),
-    model: str | None = Query(default=None, description="FreeLLMAPI vision model, default auto"),
+    model: str | None = Query(default=None, description="Override the provider's vision model"),
+    provider: str | None = Query(
+        default=None,
+        description=(
+            "auto|openai|anthropic|gemini|ollama|opencode-zen|opencode-go|"
+            "freellmapi|openai-compatible"
+        ),
+    ),
     download: bool = Query(default=False),
 ):
     """Search + LLM vision selection in a single GET request (e.g. /best?q=logo google)."""
-    return await _best(q, limit, source, safe, model, download)
+    return await _best(q, limit, source, safe, model, download, provider)
 
 
 @app.post("/best", response_model=BestResponse)
 async def best_post(body: BestRequest):
-    return await _best(body.query, body.limit, body.source, body.safe, body.model, body.download)
+    return await _best(
+        body.query, body.limit, body.source, body.safe, body.model, body.download, body.provider
+    )
 
 
 @app.get("/tool-schema")
@@ -182,6 +217,12 @@ def tool_schema():
                 "query": {"type": "string", "description": "Image description, e.g. logo google"},
                 "limit": {"type": "integer", "default": 5, "minimum": 1, "maximum": 20},
                 "source": {"type": "string", "enum": ["auto", *AUTO_ORDER], "default": "auto"},
+                "provider": {
+                    "type": "string",
+                    "enum": ["auto", *PROVIDER_NAMES],
+                    "default": config.VISION_PROVIDER,
+                    "description": "Vision provider used by /best; 'auto' tries configured providers in order.",
+                },
                 "use_llm_rerank": {"type": "boolean", "default": True},
             },
             "required": ["query"],
@@ -189,12 +230,19 @@ def tool_schema():
         "endpoints": {
             "search": "GET /search?q={query}&limit=5",
             "best_image_bytes": "GET /image?q={query}&index=0",
-            "best_with_llm": "GET /best?q={query}&limit=8",
+            "best_with_llm": "GET /best?q={query}&limit=8&provider=auto",
+            "providers": "GET /providers",
             "docs": "/docs",
         },
+        "vision": {
+            "default_provider": config.VISION_PROVIDER,
+            "max_images": config.VISION_MAX_IMAGES,
+            "note": "/best always returns an image: if vision fails it falls back to the first result with method='heuristic'.",
+        },
+        "providers": list_providers(),
         "freellmapi": {
             "base_url": config.FREELLMAPI_BASE_URL,
             "vision_model": config.FREELLMAPI_VISION_MODEL,
-            "note": "FreeLLMAPI exposes OpenAI-compatible vision models; /best uses them to pick the best image.",
+            "note": "FreeLLMAPI is kept as an OpenAI-compatible vision provider (name: 'freellmapi').",
         },
     }

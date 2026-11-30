@@ -45,12 +45,16 @@ def _is_blocked_url(url: str) -> str | None:
     return None
 
 
-async def fetch_image_bytes(url: str) -> tuple[bytes, str, str]:
-    """Returns (bytes, content_type, final_url). Raises ValueError / httpx.HTTPError."""
+async def fetch_image_bytes(url: str, max_mb: int | None = None) -> tuple[bytes, str, str]:
+    """Returns (bytes, content_type, final_url). Raises ValueError / httpx.HTTPError.
+
+    `max_mb` overrides MAX_DOWNLOAD_MB for a single request (used for vision payloads).
+    """
     err = _is_blocked_url(url)
     if err:
         raise ValueError(err)
-    max_bytes = MAX_DOWNLOAD_MB * 1024 * 1024
+    limit_mb = MAX_DOWNLOAD_MB if max_mb is None else max_mb
+    max_bytes = limit_mb * 1024 * 1024
     headers = {"User-Agent": USER_AGENT, "Accept": "image/*,*/*;q=0.8"}
     async with httpx.AsyncClient(headers=headers, timeout=25.0, follow_redirects=True) as client:
         async with client.stream("GET", url) as r:
@@ -64,7 +68,7 @@ async def fetch_image_bytes(url: str) -> tuple[bytes, str, str]:
                 buf += chunk
                 total += len(chunk)
                 if total > max_bytes:
-                    raise ValueError(f"image > {MAX_DOWNLOAD_MB} MB, rejected")
+                    raise ValueError(f"image > {limit_mb} MB, rejected")
             final_url = str(r.url)
             return bytes(buf), ctype or "image/jpeg", final_url
 
