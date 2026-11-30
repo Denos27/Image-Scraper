@@ -1,4 +1,4 @@
-"""Configuration via variables d'environnement (.env supporté)."""
+"""Configuration via environment variables (.env supported)."""
 from __future__ import annotations
 
 import os

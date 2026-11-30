@@ -1,4 +1,4 @@
-"""Schémas Pydantic de l'API."""
+"""Pydantic schemas of the API."""
 from __future__ import annotations
 
 from typing import Literal

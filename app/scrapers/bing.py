@@ -1,4 +1,4 @@
-"""Scraper Bing Images (sans clé, parsing du HTML)."""
+"""Bing Images scraper (no key, HTML parsing)."""
 from __future__ import annotations
 
 import html
@@ -16,7 +16,7 @@ _TITLE_RE = re.compile(r'"t":"(.*?)"')
 
 
 def _unescape(s: str) -> str:
-    # Séquences \uXXXX / \/ issues du JSON embarqué dans le HTML
+    # \uXXXX / \/ sequences from the JSON embedded in the HTML
     try:
         return html.unescape(bytes(s, "utf-8").decode("unicode_escape"))
     except Exception:
@@ -33,7 +33,7 @@ async def search_bing(query: str, limit: int = 8, safe: str = "moderate") -> lis
     async with httpx.AsyncClient(headers=headers, timeout=15.0, follow_redirects=True) as client:
         r = await client.get("https://www.bing.com/images/search", params=params)
         r.raise_for_status()
-        # Bing échappe les guillemets en &quot; dans le HTML -> décoder AVANT les regex
+        # Bing escapes quotes as &quot; in the HTML -> decode BEFORE the regexes
         text = html.unescape(r.text)
     murls = [_unescape(m) for m in _MURL_RE.findall(text)]
     purls = [_unescape(m) for m in _PURL_RE.findall(text)]

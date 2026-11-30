@@ -1,7 +1,7 @@
-"""Openverse (API publique WordPress, sans clé en anonyme, images sous licence libre).
+"""Openverse (public WordPress API, no key for anonymous use, royalty-free images).
 
-Docs : https://api.openverse.org/v1/images/ — limite anonyme ~100 req/jour.
-Best-effort : timeouts et 429 gérés gracieusement (retourne []).
+Docs: https://api.openverse.org/v1/images/ — anonymous limit ~100 req/day.
+Best-effort: timeouts and 429s are handled gracefully (returns []).
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from app.models import ImageResult
 
 
 async def search_openverse(query: str, limit: int = 8, safe: str = "moderate") -> list[ImageResult]:
-    # mature=true exclut les contenus sensibles ; équivalent "strict"
+    # mature=true excludes sensitive content; equivalent to "strict"
     params = {
         "q": query,
         "page_size": min(max(limit, 1), 50),

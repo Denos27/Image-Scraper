@@ -1,10 +1,10 @@
-"""Image Scraper API — recherche d'images par description + proxy/download + sélection LLM.
+"""Image Scraper API — image search by description + proxy/download + LLM selection.
 
-Sources sans clé : DuckDuckGo, Bing, Wikimedia Commons, Google (best-effort).
-Sélection intelligente (/best) via FreeLLMAPI, endpoint OpenAI-compatible.
+Keyless sources: DuckDuckGo, Bing, Wikimedia Commons, Google (best-effort).
+Smart selection (/best) via FreeLLMAPI, an OpenAI-compatible endpoint.
 
-Lancer :  pip install -r requirements.txt ; uvicorn app.main:app --port 8000
-Docs   :  http://localhost:8000/docs
+Run:  pip install -r requirements.txt ; uvicorn app.main:app --port 8000
+Docs: http://localhost:8000/docs
 """
 from __future__ import annotations
 
@@ -31,9 +31,9 @@ app = FastAPI(
     title="Image Scraper API",
     version="1.0.0",
     description=(
-        "Recherche d'images par description (ex: 'logo google'), "
-        "téléchargement et sélection de la meilleure image via LLM vision (FreeLLMAPI). "
-        "Sources sans clé : Bing, DuckDuckGo, Wikimedia Commons, Openverse, Google (best-effort)."
+        "Image search by description (e.g. 'logo google'), download, "
+        "and best-image selection via a vision LLM (FreeLLMAPI). "
+        "Keyless sources: Bing, DuckDuckGo, Wikimedia Commons, Openverse, Google (best-effort)."
     ),
 )
 
@@ -45,35 +45,35 @@ def health():
 
 @app.get("/search", response_model=SearchResponse)
 async def search(
-    q: str = Query(min_length=1, max_length=300, description="Description, ex: logo google"),
+    q: str = Query(min_length=1, max_length=300, description="Description, e.g. logo google"),
     limit: int = Query(default=8, ge=1, le=20),
     source: str = Query(default="auto", description="auto|bing|duckduckgo|wikimedia|openverse|google"),
     safe: str = Query(default="moderate", description="off|moderate|strict"),
 ):
     if source not in ("auto", *AUTO_ORDER):
-        raise HTTPException(400, f"source inconnue, choix: auto|{'|'.join(AUTO_ORDER)}")
+        raise HTTPException(400, f"unknown source, choices: auto|{'|'.join(AUTO_ORDER)}")
     results = await search_images(q, limit, source, safe)
     return SearchResponse(query=q, count=len(results), results=results)
 
 
 @app.get("/image")
 async def image(
-    q: str = Query(min_length=1, max_length=300, description="Description, ex: logo google"),
-    index: int = Query(default=0, ge=0, le=19, description="N° du résultat à télécharger"),
+    q: str = Query(min_length=1, max_length=300, description="Description, e.g. logo google"),
+    index: int = Query(default=0, ge=0, le=19, description="Index of the result to download"),
     source: str = Query(default="auto"),
     safe: str = Query(default="moderate"),
 ):
-    """Retourne directement les bytes de la meilleure image (pratique pour LLM vision / <img>)."""
+    """Returns the bytes of the best image directly (handy for LLM vision / <img>)."""
     results = await search_images(q, max(index + 1, 3), source, safe)
     if not results or index >= len(results):
-        raise HTTPException(404, "aucune image trouvée pour cette requête")
+        raise HTTPException(404, "no image found for this query")
     chosen = results[index]
     try:
         content, ctype, final_url = await fetch_image_bytes(chosen.image_url)
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:
-        raise HTTPException(502, f"échec téléchargement image source: {e}")
+        raise HTTPException(502, f"source image download failed: {e}")
     return Response(
         content=content,
         media_type=ctype,
@@ -87,14 +87,14 @@ async def image(
 
 
 @app.get("/proxy")
-async def proxy(url: str = Query(min_length=10, max_length=2000, description="URL image à proxifier")):
-    """Proxy anti-hotlink : télécharge et ressert une image (vérifie type + taille)."""
+async def proxy(url: str = Query(min_length=10, max_length=2000, description="Image URL to proxy")):
+    """Anti-hotlink proxy: downloads and re-serves an image (checks type + size)."""
     try:
         content, ctype, final_url = await fetch_image_bytes(url)
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:
-        raise HTTPException(502, f"échec téléchargement: {e}")
+        raise HTTPException(502, f"download failed: {e}")
     return Response(
         content=content,
         media_type=ctype,
@@ -104,16 +104,16 @@ async def proxy(url: str = Query(min_length=10, max_length=2000, description="UR
 
 @app.post("/download", response_model=DownloadResponse)
 async def download(body: DownloadRequest):
-    """Recherche + sauvegarde locale dans ./downloads. Retourne chemins + URLs."""
+    """Search + save locally to ./downloads. Returns paths + URLs."""
     results = await search_images(body.query, body.limit, body.source, body.safe)
     images: list[DownloadedImage] = []
     for r in results:
         try:
             content, ctype, _ = await fetch_image_bytes(r.image_url)
         except Exception:
-            continue  # ignore les URLs mortes, passe à la suivante
+            continue  # skip dead URLs, move to the next one
         path = save_image(content, body.query, ctype)
-        # écriture disque
+        # write to disk
         path.write_bytes(content)
         images.append(
             DownloadedImage(
@@ -135,7 +135,7 @@ class BestResponse(BaseModel):
 async def _best(query: str, limit: int, source: str, safe: str, model: str | None, download: bool):
     candidates = await search_images(query, limit, source, safe)
     if not candidates:
-        raise HTTPException(404, "aucune image trouvée pour cette requête")
+        raise HTTPException(404, "no image found for this query")
     idx, reason, method = await pick_best_with_llm(query, candidates, model=model)
     best = candidates[idx]
     local_path = ""
@@ -146,7 +146,7 @@ async def _best(query: str, limit: int, source: str, safe: str, model: str | Non
             path.write_bytes(content)
             local_path = str(path)
         except Exception as e:
-            reason += f" (download échoué: {e})"
+            reason += f" (download failed: {e})"
     return BestResponse(
         query=query, best=best, reason=reason, method=method, local_path=local_path, candidates=candidates
     )
@@ -158,10 +158,10 @@ async def best_get(
     limit: int = Query(default=8, ge=2, le=10),
     source: str = Query(default="auto"),
     safe: str = Query(default="moderate"),
-    model: str | None = Query(default=None, description="Modèle vision freellmapi, défaut auto"),
+    model: str | None = Query(default=None, description="FreeLLMAPI vision model, default auto"),
     download: bool = Query(default=False),
 ):
-    """Search + sélection vision LLM en une requête GET (ex: /best?q=logo google)."""
+    """Search + LLM vision selection in a single GET request (e.g. /best?q=logo google)."""
     return await _best(q, limit, source, safe, model, download)
 
 
@@ -172,14 +172,14 @@ async def best_post(body: BestRequest):
 
 @app.get("/tool-schema")
 def tool_schema():
-    """Schéma Function-calling / tool LLM prêt à coller dans un agent (OpenAI-compatible)."""
+    """Function-calling / LLM tool schema, ready to paste into an agent (OpenAI-compatible)."""
     return {
         "name": "search_image",
-        "description": "Cherche et télécharge une image illustrant une description (ex: 'logo google'). Retourne l'URL directe + les bytes via /image.",
+        "description": "Searches for and downloads an image illustrating a description (e.g. 'logo google'). Returns the direct URL + bytes via /image.",
         "parameters": {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "Description de l'image, ex: logo google"},
+                "query": {"type": "string", "description": "Image description, e.g. logo google"},
                 "limit": {"type": "integer", "default": 5, "minimum": 1, "maximum": 20},
                 "source": {"type": "string", "enum": ["auto", *AUTO_ORDER], "default": "auto"},
                 "use_llm_rerank": {"type": "boolean", "default": True},
@@ -195,6 +195,6 @@ def tool_schema():
         "freellmapi": {
             "base_url": config.FREELLMAPI_BASE_URL,
             "vision_model": config.FREELLMAPI_VISION_MODEL,
-            "note": "FreeLLMAPI expose des modèles vision OpenAI-compatibles ; /best les utilise pour choisir la meilleure image.",
+            "note": "FreeLLMAPI exposes OpenAI-compatible vision models; /best uses them to pick the best image.",
         },
     }

@@ -1,4 +1,4 @@
-"""Google Images en best-effort (sans clé, souvent anti-bot -> fallback gracieux)."""
+"""Google Images on a best-effort basis (no key, often anti-bot -> graceful fallback)."""
 from __future__ import annotations
 
 import re
@@ -25,7 +25,7 @@ async def search_google(query: str, limit: int = 8, safe: str = "moderate") -> l
     async with httpx.AsyncClient(headers=headers, timeout=15.0, follow_redirects=True) as client:
         r = await client.get("https://www.google.com/search", params=params)
         if r.status_code in (429, 503):
-            return []  # bloqué -> l'orchestrateur bascule sur les autres sources
+            return []  # blocked -> the orchestrator falls back to the other sources
         r.raise_for_status()
         text = r.text
     ous = _OU_RE.findall(text)

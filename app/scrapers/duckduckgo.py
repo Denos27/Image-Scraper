@@ -1,4 +1,4 @@
-"""Scraper DuckDuckGo Images (sans clé, endpoint i.js public)."""
+"""DuckDuckGo Images scraper (no key, public i.js endpoint)."""
 from __future__ import annotations
 
 import re
@@ -12,7 +12,7 @@ _VQD_RE = re.compile(r"vqd\s*=\s*['\"]([^'\"]+)['\"]")
 
 
 def _safe_params(safe: str) -> dict:
-    # p: -1 = off, 1 = moderate, 2 = strict (comportement observé de i.js)
+    # p: -1 = off, 1 = moderate, 2 = strict (observed i.js behavior)
     return {"p": {"off": "-1", "moderate": "1", "strict": "2"}.get(safe, "1")}
 
 
@@ -28,13 +28,13 @@ async def search_duckduckgo(query: str, limit: int = 8, safe: str = "moderate") 
         "Sec-Fetch-Site": "same-origin",
     }
     async with httpx.AsyncClient(headers=headers, timeout=15.0, follow_redirects=True) as client:
-        # 1) page HTML pour récupérer le token vqd
+        # 1) HTML page to retrieve the vqd token
         r = await client.get("https://duckduckgo.com/", params={"q": query, "iax": "images", "ia": "images"})
         m = _VQD_RE.search(r.text)
         if not m:
             return []
         vqd = m.group(1)
-        # 2) API images
+        # 2) Images API
         params = {
             "l": "fr-fr",
             "o": "json",
@@ -57,7 +57,7 @@ async def search_duckduckgo(query: str, limit: int = 8, safe: str = "moderate") 
             },
         )
         if r2.status_code == 403:
-            return []  # anti-bot DDG (fréquent depuis un serveur) -> fallback autres sources
+            return []  # DDG anti-bot (common from a server) -> fall back to other sources
         r2.raise_for_status()
         data = r2.json()
         out: list[ImageResult] = []

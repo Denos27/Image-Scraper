@@ -1,4 +1,4 @@
-"""Téléchargement / proxy d'images avec garde-fous (taille, type, SSRF basique)."""
+"""Image download / proxy with safeguards (size, type, basic SSRF)."""
 from __future__ import annotations
 
 import hashlib
@@ -28,25 +28,25 @@ def _is_blocked_url(url: str) -> str | None:
     try:
         p = urlparse(url)
     except Exception:
-        return "URL invalide"
+        return "invalid URL"
     if p.scheme not in ("http", "https"):
-        return "seuls http/https sont autorisés"
+        return "only http/https are allowed"
     host = (p.hostname or "").lower()
     if not host or host in BLOCKED_HOSTS:
-        return "hôte bloqué"
+        return "blocked host"
     try:
         infos = socket.getaddrinfo(host, None)
         for info in infos:
             ip = ipaddress.ip_address(info[4][0])
             if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
-                return "hôte privé/bloqué (anti-SSRF)"
+                return "private/blocked host (anti-SSRF)"
     except socket.gaierror:
-        return "hôte introuvable"
+        return "host not found"
     return None
 
 
 async def fetch_image_bytes(url: str) -> tuple[bytes, str, str]:
-    """Retourne (bytes, content_type, final_url). Lève ValueError / httpx.HTTPError."""
+    """Returns (bytes, content_type, final_url). Raises ValueError / httpx.HTTPError."""
     err = _is_blocked_url(url)
     if err:
         raise ValueError(err)
@@ -57,14 +57,14 @@ async def fetch_image_bytes(url: str) -> tuple[bytes, str, str]:
             r.raise_for_status()
             ctype = (r.headers.get("content-type", "") or "").split(";")[0].strip().lower()
             if ctype and not ctype.startswith("image/"):
-                raise ValueError(f"pas une image (content-type: {ctype})")
+                raise ValueError(f"not an image (content-type: {ctype})")
             total = 0
             buf = bytearray()
             async for chunk in r.aiter_bytes(65536):
                 buf += chunk
                 total += len(chunk)
                 if total > max_bytes:
-                    raise ValueError(f"image > {MAX_DOWNLOAD_MB} Mo, refusée")
+                    raise ValueError(f"image > {MAX_DOWNLOAD_MB} MB, rejected")
             final_url = str(r.url)
             return bytes(buf), ctype or "image/jpeg", final_url
 

@@ -1,4 +1,4 @@
-"""Client minimal : search -> télécharge la meilleure image. Usage: python exemple_client.py "logo google"."""
+"""Minimal client: search -> download the best image. Usage: python example_client.py "logo google"."""
 import sys
 
 import httpx
@@ -15,5 +15,5 @@ img = httpx.get(f"{BASE}/image", params={"q": query, "index": 0}, timeout=90)
 img.raise_for_status()
 fname = query.replace(" ", "-") + ".png"
 open(fname, "wb").write(img.content)
-print(f"Image {img.headers.get('content-type')} ({len(img.content)} octets) -> {fname}")
-print("Source :", img.headers.get("x-image-url"))
+print(f"Image {img.headers.get('content-type')} ({len(img.content)} bytes) -> {fname}")
+print("Source:", img.headers.get("x-image-url"))

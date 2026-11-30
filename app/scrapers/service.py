@@ -1,4 +1,4 @@
-"""Orchestrateur multi-sources + cache mémoire TTL."""
+"""Multi-source orchestrator + TTL in-memory cache."""
 from __future__ import annotations
 
 import asyncio
@@ -29,7 +29,7 @@ def _key(query: str, limit: int, source: str, safe: str) -> str:
 
 
 async def _safe_call(name: str, query: str, limit: int, safe: str, timeout: float = 18.0) -> list[ImageResult]:
-    """Une source lente/morte ne doit jamais faire échouer ni ralentir la recherche."""
+    """A slow/dead source must never fail or slow down the search."""
     try:
         return await asyncio.wait_for(SOURCES[name](query, limit, safe), timeout)
     except Exception:
@@ -49,7 +49,7 @@ async def search_images(query: str, limit: int = 8, source: str = "auto", safe: 
     if source != "auto":
         results = await _safe_call(source, query, limit, safe)
     else:
-        # Parallèle, puis fusion dédupliquée dans l'ordre de priorité
+        # Parallel, then deduplicated merge in priority order
         per = max(limit, 8)
         chunks = await asyncio.gather(*[_safe_call(s, query, per, safe) for s in AUTO_ORDER])
         seen: set[str] = set()
@@ -66,7 +66,7 @@ async def search_images(query: str, limit: int = 8, source: str = "auto", safe: 
                 break
 
     _cache[ck] = (now, results)
-    # borne anti-fuite mémoire
+    # memory leak guard
     if len(_cache) > 500:
         oldest = min(_cache, key=lambda k: _cache[k][0])
         del _cache[oldest]

@@ -1,4 +1,4 @@
-"""Wikimedia Commons (API officielle, sans clé, images libres de droits)."""
+"""Wikimedia Commons (official API, no key, royalty-free images)."""
 from __future__ import annotations
 
 import httpx
@@ -10,7 +10,7 @@ API = "https://commons.wikimedia.org/w/api.php"
 
 
 async def search_wikimedia(query: str, limit: int = 8, safe: str = "moderate") -> list[ImageResult]:
-    _ = safe  # pas de contenu adulte paramétrable ici
+    _ = safe  # no configurable adult content here
     params = {
         "action": "query",
         "format": "json",

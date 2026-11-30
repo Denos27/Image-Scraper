@@ -1,7 +1,7 @@
-"""Sélection de la meilleure image par un LLM vision via FreeLLMAPI (OpenAI-compatible).
+"""Best-image selection by a vision LLM via FreeLLMAPI (OpenAI-compatible).
 
-POST {base_url}/chat/completions avec model="auto" -> le routeur freellmapi
-choisit le meilleur modèle vision disponible. Fallback = 1er résultat.
+POST {base_url}/chat/completions with model="auto" -> the FreeLLMAPI router
+picks the best available vision model. Fallback = first result.
 """
 from __future__ import annotations
 
@@ -24,17 +24,17 @@ async def pick_best_with_llm(
     api_key: str | None = None,
     timeout: float = 60.0,
 ) -> tuple[int, str, str]:
-    """Retourne (best_index, reason, method). Ne lève pas : fallback heuristique."""
+    """Returns (best_index, reason, method). Never raises: falls back heuristically."""
     if not candidates:
-        return 0, "aucun candidat", "none"
+        return 0, "no candidates", "none"
     if len(candidates) == 1:
-        return 0, "un seul candidat", "heuristic"
+        return 0, "only one candidate", "heuristic"
 
     base = (base_url or FREELLMAPI_BASE_URL).rstrip("/")
     key = api_key if api_key is not None else FREELLMAPI_API_KEY
     mdl = model or FREELLMAPI_VISION_MODEL or "auto"
 
-    # Max 8 images pour rester sous les limites vision
+    # Max 8 images to stay within vision limits
     shortlist = candidates[:8]
     numbered = "\n".join(
         f"{i}. {c.title[:80]} | {c.image_url} (source: {c.source})" for i, c in enumerate(shortlist)
@@ -43,13 +43,13 @@ async def pick_best_with_llm(
         {
             "type": "text",
             "text": (
-                f"Requête utilisateur : \"{query}\"\n\n"
-                f"Candidats :\n{numbered}\n\n"
-                "Regarde les images et réponds UNIQUEMENT en JSON : "
-                '{"best_index": <numéro>, "reason": "<courte justification en français>"} '
-                "Choisis l'image qui illustre le mieux la requête "
-                "(logo net, centré, fond propre si la requête parle de logo ; "
-                "sinon photo représentative, bonne qualité, pas de watermark énorme)."
+                f"User query: \"{query}\"\n\n"
+                f"Candidates:\n{numbered}\n\n"
+                "Look at the images and respond ONLY in JSON: "
+                '{"best_index": <number>, "reason": "<short justification in English>"} '
+                "Choose the image that best illustrates the query "
+                "(a clear, centered logo with a clean background if the query is about a logo; "
+                "otherwise a representative photo, good quality, no huge watermark)."
             ),
         }
     ]
@@ -69,7 +69,7 @@ async def pick_best_with_llm(
                     "messages": [
                         {
                             "role": "system",
-                            "content": "Tu es un sélecteur d'images précis. Tu réponds uniquement en JSON valide.",
+                            "content": "You are a precise image selector. Respond only with valid JSON.",
                         },
                         {"role": "user", "content": content},
                     ],
@@ -79,21 +79,21 @@ async def pick_best_with_llm(
             )
             r.raise_for_status()
             text = r.json()["choices"][0]["message"]["content"] or ""
-        # JSON direct, sinon extraction du premier {...}
+        # Direct JSON, otherwise extract the first {...}
         try:
             parsed = json.loads(text)
         except Exception:
             m = re.search(r"\{.*?\}", text, re.DOTALL)
             parsed = json.loads(m.group(0)) if m else {}
         idx = int(parsed.get("best_index", 0))
-        reason = str(parsed.get("reason", "") or "sélection du modèle vision").strip()
+        reason = str(parsed.get("reason", "") or "vision model selection").strip()
         if 0 <= idx < len(shortlist):
-            # re-map vers l'index dans la liste complète (ici identique car shortlist = début)
+            # re-map to the index in the full list (identical here since shortlist = start)
             return idx, reason, f"llm:{mdl}"
-        # hors bornes -> cherche un chiffre plausible
+        # out of range -> look for a plausible number
         m2 = _INDEX_RE.search(text)
         if m2 and 0 <= int(m2.group(1)) < len(shortlist):
-            return int(m2.group(1)), "extrait de la réponse", f"llm:{mdl}"
+            return int(m2.group(1)), "extracted from the response", f"llm:{mdl}"
     except Exception as e:
-        return 0, f"LLM indisponible ({e}), 1er résultat", "heuristic"
-    return 0, "réponse LLM illisible, 1er résultat", "heuristic"
+        return 0, f"LLM unavailable ({e}), first result", "heuristic"
+    return 0, "unreadable LLM response, first result", "heuristic"
